@@ -1,0 +1,14 @@
+# dependências e builds
+node_modules/
+dist/
+bin/
+
+# conteúdo baixado e credenciais — nunca versionar
+downloads/
+cookies.txt
+.env
+
+# sistema/editor
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,33 @@
+{
+  "name": "video-downloader",
+  "version": "1.0.0",
+  "description": "Baixa vídeos de Instagram, YouTube, X e Facebook (yt-dlp) com frontend local",
+  "author": "Felipe",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "app": "electron .",
+    "prepare-bin": "node scripts/prepare-bin.js",
+    "dist": "npm run prepare-bin && electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.felipe.videodownloader",
+    "productName": "Baixar Videos",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "server.js", "video-dl.js", "public/**"],
+    "extraResources": [{ "from": "bin", "to": "bin" }],
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    }
+  }
+}

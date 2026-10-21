@@ -1,0 +1,9 @@
+node_modules
+downloads
+cookies.txt
+.env
+Dockerfile
+docker-compose.yml
+main.js
+dist
+bin

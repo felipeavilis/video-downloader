@@ -1,0 +1,17 @@
+services:
+  video-dl:
+    build: .
+    container_name: video-dl
+    restart: unless-stopped
+    ports:
+      # Exposto só na sua máquina (não na rede)
+      - "127.0.0.1:3000:3000"
+    environment:
+      # Caminho do host mostrado/copiado na interface (definido no .env)
+      HOST_DOWNLOADS_DIR: ${HOST_DOWNLOADS_DIR:-}
+      # Opcional: cookies para vídeos que exigem login (arquivo no formato Netscape)
+      COOKIES_FILE: /run/cookies.txt
+    volumes:
+      - ./downloads:/downloads
+      # Descomente para usar cookies (crie o arquivo cookies.txt nesta pasta):
+      # - ./cookies.txt:/run/cookies.txt:ro

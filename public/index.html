@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baixar Vídeos</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --card: #ffffff;
+    --text: #1d1c1a;
+    --muted: #6b6963;
+    --border: #e3e1db;
+    --accent: #2f5bea;
+    --accent-text: #ffffff;
+    --ok: #1d7a46;
+    --err: #b3261e;
+    --log-bg: #111214;
+    --log-text: #c9cdd3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151618;
+      --card: #1e2023;
+      --text: #ecebe8;
+      --muted: #9a98a0;
+      --border: #2e3034;
+      --accent: #6b8cff;
+      --accent-text: #0e1220;
+      --ok: #55c283;
+      --err: #ff7b72;
+      --log-bg: #0c0d0f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 24px;
+  }
+  form { display: flex; flex-direction: column; gap: 14px; }
+  .row { display: flex; gap: 10px; }
+  input[type=url], select {
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    min-width: 0;
+  }
+  input[type=url] { flex: 1; }
+  input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button {
+    font: inherit;
+    font-weight: 600;
+    border: 0;
+    border-radius: 8px;
+    padding: 10px 18px;
+    background: var(--accent);
+    color: var(--accent-text);
+    cursor: pointer;
+  }
+  button:disabled { opacity: .55; cursor: default; }
+  button.ghost {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    font-weight: 500;
+    padding: 6px 12px;
+  }
+  button.ghost { display: inline-flex; align-items: center; gap: 6px; }
+  button.ghost svg { width: 15px; height: 15px; flex: none; }
+  button.ghost.icon { padding: 7px 9px; }
+  button.ghost:hover:not(:disabled) { color: var(--text); }
+  button.danger:hover:not(:disabled) { color: var(--err); border-color: var(--err); }
+  label.opt { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+  .sites { color: var(--muted); font-size: 13px; }
+  .cookies-row { align-items: center; flex-wrap: wrap; }
+  .cookies-row input[type=file] { font: inherit; font-size: 13px; max-width: 220px; }
+  #cookiesState.on { color: var(--ok); }
+
+  #banner {
+    display: none;
+    border: 1px solid var(--err);
+    color: var(--err);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 20px;
+    font-size: 14px;
+  }
+
+  #job { display: none; }
+  .job-head { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; margin-bottom: 8px; }
+  #jobStatus { font-weight: 600; }
+  #jobStatus.ok { color: var(--ok); }
+  #jobStatus.err { color: var(--err); }
+  .stats { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  details { margin-top: 12px; position: relative; }
+  #copyLog { position: absolute; top: -6px; right: 0; }
+  summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  pre#log {
+    margin: 8px 0 0;
+    background: var(--log-bg);
+    color: var(--log-text);
+    border-radius: 8px;
+    padding: 12px;
+    max-height: 220px;
+    overflow: auto;
+    font: 12px/1.5 ui-monospace, Consolas, monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .list-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 12px; }
+  .list-head h2 { font-size: 17px; margin: 0; }
+  ul#files { list-style: none; margin: 0; padding: 0; }
+  ul#files li {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+  }
+  .file-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .file-name { font-weight: 600; overflow-wrap: anywhere; flex: 1 1 220px; }
+  .file-meta { color: var(--muted); font-size: 13px; }
+  .file-actions { display: flex; gap: 8px; }
+  .file-actions a {
+    text-decoration: none;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 14px;
+  }
+  .file-actions a:hover { color: var(--text); }
+  video, audio { width: 100%; margin-top: 10px; border-radius: 8px; background: #000; max-height: 420px; }
+  .empty { color: var(--muted); text-align: center; padding: 24px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Baixar Vídeos</h1>
+  <p class="sub">Cole o link de um vídeo do Instagram, YouTube, X (Twitter), Facebook e outros sites.</p>
+
+  <div id="banner" role="alert"></div>
+
+  <section class="card">
+    <form id="form">
+      <div class="row">
+        <input id="url" type="url" required placeholder="https://www.instagram.com/reel/..." autocomplete="off" aria-label="Link do vídeo">
+        <button id="go" type="submit">Baixar</button>
+      </div>
+      <div class="row" style="align-items:center">
+        <label class="opt" for="browser">Usar login do navegador:
+          <select id="browser">
+            <option value="">Não (conteúdo público)</option>
+            <option value="chrome">Chrome</option>
+            <option value="edge">Edge</option>
+            <option value="firefox">Firefox</option>
+            <option value="brave">Brave</option>
+          </select>
+        </label>
+      </div>
+      <div class="sites">Para vídeos privados, com restrição de idade ou que exigem login, escolha o navegador em que você está logado. O Chrome precisa estar totalmente fechado; o Firefox funciona com ele aberto.</div>
+      <div class="row cookies-row">
+        <label class="opt" for="cookiesFile">Ou importe um cookies.txt:
+          <input id="cookiesFile" type="file" accept=".txt,text/plain">
+        </label>
+        <span id="cookiesState" class="sites"></span>
+        <button id="cookiesDel" class="ghost icon" type="button" hidden></button>
+      </div>
+    </form>
+  </section>
+
+  <section id="job" class="card" aria-live="polite">
+    <div class="job-head">
+      <span id="jobStatus">Iniciando…</span>
+      <span class="stats" id="jobStats"></span>
+    </div>
+    <div class="bar"><div id="bar"></div></div>
+    <details>
+      <summary>Ver log</summary>
+      <button class="ghost icon" id="copyLog" type="button"></button>
+      <pre id="log"></pre>
+    </details>
+  </section>
+
+  <div class="list-head">
+    <h2>Vídeos baixados</h2>
+    <button class="ghost" id="refresh" type="button">Atualizar</button>
+  </div>
+  <ul id="files"></ul>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const form = $('form'), urlInput = $('url'), goBtn = $('go');
+const jobBox = $('job'), jobStatus = $('jobStatus'), jobStats = $('jobStats'), bar = $('bar'), logEl = $('log');
+const filesEl = $('files'), banner = $('banner');
+
+// Lembra o navegador escolhido (conveniência; funciona sem isso)
+try { $('browser').value = localStorage.getItem('browser') || ''; } catch {}
+$('browser').addEventListener('change', () => {
+  try { localStorage.setItem('browser', $('browser').value); } catch {}
+});
+
+function fmtSize(bytes) {
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+  if (bytes < 1024 ** 3) return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+  return (bytes / 1024 ** 3).toFixed(2) + ' GB';
+}
+function fmtDate(ms) {
+  return new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+// Ícones inline (conteúdo estático, sem entrada do usuário)
+const svg = (d) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  copy: svg('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
+  check: svg('<path d="M20 6 9 17l-5-5"/>'),
+  trash: svg('<path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/>'),
+};
+// Botão só com ícone; `label` vai no tooltip e no aria-label
+function setBtn(btn, icon, label) {
+  btn.innerHTML = icon;
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+}
+
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text);
+  }
+  // fallback para contextos sem a Clipboard API
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.append(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  if (!ok) throw new Error('copy failed');
+}
+
+function setStatus(text, cls = '') {
+  jobStatus.textContent = text;
+  jobStatus.className = cls;
+}
+
+function appendLog(line) {
+  logEl.textContent += line + '\n';
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function showCookies(has) {
+  const state = $('cookiesState'), del = $('cookiesDel');
+  state.textContent = has ? 'cookies.txt ativo (usado quando nenhum navegador é escolhido)' : '';
+  state.classList.toggle('on', has);
+  del.hidden = !has;
+}
+
+async function checkStatus() {
+  try {
+    const { problems, hasCookies } = await (await fetch('/api/status')).json();
+    showCookies(hasCookies);
+    if (problems.length) {
+      banner.textContent = problems.join(' ');
+      banner.style.display = 'block';
+    }
+  } catch {}
+}
+
+$('cookiesFile').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const res = await fetch('/api/cookies', { method: 'POST', body: await file.text() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Erro ${res.status}`);
+    showCookies(true);
+  } catch (err) {
+    alert(err.message);
+  }
+  e.target.value = '';
+});
+
+$('cookiesDel').addEventListener('click', async () => {
+  await fetch('/api/cookies', { method: 'DELETE' });
+  showCookies(false);
+});
+
+async function loadFiles() {
+  let files;
+  try {
+    files = await (await fetch('/api/files')).json();
+  } catch {
+    return;
+  }
+  filesEl.replaceChildren();
+  if (!files.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.style.border = '0';
+    li.textContent = 'Nenhum vídeo baixado ainda.';
+    filesEl.append(li);
+    return;
+  }
+  for (const f of files) {
+    const li = document.createElement('li');
+    const enc = encodeURIComponent(f.name);
+    const isAudio = /\.(m4a|mp3)$/i.test(f.name);
+
+    const top = document.createElement('div');
+    top.className = 'file-top';
+
+    const info = document.createElement('div');
+    info.className = 'file-name';
+    info.textContent = f.name;
+    const meta = document.createElement('div');
+    meta.className = 'file-meta';
+    meta.textContent = `${fmtSize(f.size)} · ${fmtDate(f.mtime)}`;
+    info.append(meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'file-actions';
+
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.className = 'ghost';
+    play.textContent = 'Assistir';
+    let player = null;
+    play.addEventListener('click', () => {
+      if (player) { player.remove(); player = null; play.textContent = 'Assistir'; return; }
+      player = document.createElement(isAudio ? 'audio' : 'video');
+      player.controls = true;
+      player.autoplay = true;
+      player.src = `/files/${enc}`;
+      li.append(player);
+      play.textContent = 'Fechar';
+    });
+
+    const dl = document.createElement('a');
+    dl.href = `/files/${enc}?download`;
+    dl.textContent = 'Salvar';
+
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'ghost icon';
+    setBtn(copy, ICONS.copy, 'Copiar caminho');
+    copy.addEventListener('click', async () => {
+      try {
+        await copyText(f.path);
+        setBtn(copy, ICONS.check, 'Copiado!');
+      } catch {
+        setBtn(copy, ICONS.copy, 'Falhou');
+      }
+      setTimeout(() => setBtn(copy, ICONS.copy, 'Copiar caminho'), 1500);
+    });
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'ghost icon danger';
+    setBtn(del, ICONS.trash, 'Excluir');
+    del.addEventListener('click', async () => {
+      if (!confirm(`Excluir "${f.name}"?`)) return;
+      del.disabled = true;
+      await fetch(`/api/files/${enc}`, { method: 'DELETE' });
+      loadFiles();
+    });
+
+    actions.append(play, dl, copy, del);
+    top.append(info, actions);
+    li.append(top);
+    filesEl.append(li);
+  }
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = urlInput.value.trim();
+  if (!url) return;
+
+  goBtn.disabled = true;
+  jobBox.style.display = 'block';
+  logEl.textContent = '';
+  bar.style.width = '0';
+  jobStats.textContent = '';
+  setStatus('Iniciando…');
+
+  let finished = false;
+  try {
+    const res = await fetch('/api/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, browser: $('browser').value || null }),
+    });
+    if (!res.ok) {
+      const { error } = await res.json().catch(() => ({}));
+      throw new Error(error || `Erro ${res.status}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === 'progress') {
+          bar.style.width = ev.percent + '%';
+          setStatus(`Baixando… ${ev.percent.toFixed(1)}%`);
+          jobStats.textContent = [ev.size, ev.speed, ev.eta && 'faltam ' + ev.eta].filter(Boolean).join(' · ');
+        } else if (ev.type === 'log') {
+          appendLog(ev.line);
+          if (/^\[Merger\]/.test(ev.line)) setStatus('Mesclando vídeo e áudio…');
+        } else if (ev.type === 'done') {
+          finished = true;
+          bar.style.width = '100%';
+          setStatus('Concluído' + (ev.name ? `: ${ev.name}` : ''), 'ok');
+          jobStats.textContent = '';
+          urlInput.value = '';
+        } else if (ev.type === 'error') {
+          finished = true;
+          setStatus(ev.message, 'err');
+        }
+      }
+    }
+    if (!finished) setStatus('Conexão encerrada antes do fim.', 'err');
+  } catch (err) {
+    setStatus(err.message, 'err');
+  } finally {
+    goBtn.disabled = false;
+    loadFiles();
+  }
+});
+
+setBtn($('cookiesDel'), ICONS.trash, 'Remover cookies.txt');
+const copyLogBtn = $('copyLog');
+setBtn(copyLogBtn, ICONS.copy, 'Copiar log');
+copyLogBtn.addEventListener('click', async () => {
+  try {
+    await copyText(logEl.textContent);
+    setBtn(copyLogBtn, ICONS.check, 'Log copiado!');
+  } catch {
+    setBtn(copyLogBtn, ICONS.copy, 'Falhou ao copiar');
+  }
+  setTimeout(() => setBtn(copyLogBtn, ICONS.copy, 'Copiar log'), 1500);
+});
+
+$('refresh').addEventListener('click', loadFiles);
+checkStatus();
+loadFiles();
+</script>
+</body>
+</html>
