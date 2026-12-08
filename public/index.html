@@ -93,6 +93,9 @@
   .cookies-row { align-items: center; flex-wrap: wrap; }
   .cookies-row input[type=file] { font: inherit; font-size: 13px; max-width: 220px; }
   #cookiesState.on { color: var(--ok); }
+  .card h2 { font-size: 17px; margin: 0 0 4px; }
+  .convert-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+  .convert-row input[type=file] { font: inherit; font-size: 14px; flex: 1; min-width: 0; }
 
   #banner {
     display: none;
@@ -188,6 +191,15 @@
         <button id="cookiesDel" class="ghost icon" type="button" hidden></button>
       </div>
     </form>
+  </section>
+
+  <section class="card">
+    <h2>Converter para WhatsApp</h2>
+    <div class="sites">Escolha um vídeo do seu computador (.mp4, .webm, .mkv, .mov). Ele é recodificado em um MP4 leve (H.264 + AAC, até 1280 px e 30 fps) que o WhatsApp mostra no chat como vídeo, e não como documento. O resultado aparece na lista abaixo; o original não é alterado.</div>
+    <div class="convert-row">
+      <input id="convertFile" type="file" accept=".mp4,.m4v,.webm,.mkv,.mov,video/*" aria-label="Vídeo para converter">
+      <button id="convertGo" type="button" disabled>Converter</button>
+    </div>
   </section>
 
   <section id="job" class="card" aria-live="polite">
@@ -388,32 +400,57 @@ async function loadFiles() {
       loadFiles();
     });
 
-    actions.append(play, dl, copy, del);
+    actions.append(play, dl);
+    if (/\.(mp4|m4v|webm|mkv|mov)$/i.test(f.name)) {
+      const conv = document.createElement('button');
+      conv.type = 'button';
+      conv.className = 'ghost';
+      conv.textContent = 'Converter p/ WhatsApp';
+      conv.addEventListener('click', () =>
+        runJob(
+          () => fetch(`/api/convert?library=1&name=${enc}`, { method: 'POST' }),
+          { start: 'Convertendo…', verb: 'Convertendo' },
+        ),
+      );
+      actions.append(conv);
+    }
+    actions.append(copy, del);
     top.append(info, actions);
     li.append(top);
     filesEl.append(li);
   }
 }
 
-form.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const url = urlInput.value.trim();
-  if (!url) return;
+function fmtTime(s) {
+  s = Math.floor(s);
+  const m = Math.floor(s / 60), h = Math.floor(m / 60);
+  const pad = (n) => String(n).padStart(2, '0');
+  return h ? `${h}:${pad(m % 60)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+}
 
-  goBtn.disabled = true;
+// Um job (download ou conversão) por vez: trava os botões enquanto roda.
+let busy = false;
+function setBusy(on) {
+  busy = on;
+  goBtn.disabled = on;
+  $('convertGo').disabled = on || !$('convertFile').files.length;
+  for (const b of filesEl.querySelectorAll('button')) if (b.textContent === 'Converter p/ WhatsApp') b.disabled = on;
+}
+
+// Executa uma requisição que responde em NDJSON e mostra o progresso no card do job.
+// `request` devolve a Promise do fetch; `labels` = { start, verb }. Resolve true se concluiu.
+async function runJob(request, labels) {
+  if (busy) return false;
+  setBusy(true);
   jobBox.style.display = 'block';
   logEl.textContent = '';
   bar.style.width = '0';
   jobStats.textContent = '';
-  setStatus('Iniciando…');
+  setStatus(labels.start);
 
-  let finished = false;
+  let finished = false, success = false;
   try {
-    const res = await fetch('/api/download', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, browser: $('browser').value || null }),
-    });
+    const res = await request();
     if (!res.ok) {
       const { error } = await res.json().catch(() => ({}));
       throw new Error(error || `Erro ${res.status}`);
@@ -432,18 +469,26 @@ form.addEventListener('submit', async (e) => {
         if (!line.trim()) continue;
         const ev = JSON.parse(line);
         if (ev.type === 'progress') {
-          bar.style.width = ev.percent + '%';
-          setStatus(`Baixando… ${ev.percent.toFixed(1)}%`);
-          jobStats.textContent = [ev.size, ev.speed, ev.eta && 'faltam ' + ev.eta].filter(Boolean).join(' · ');
+          if (ev.percent === null) {
+            // .webm sem duração no cabeçalho: mostra só o tempo já processado
+            setStatus(`${labels.verb}…`);
+            jobStats.textContent = `${fmtTime(ev.seconds)} processados`;
+          } else {
+            bar.style.width = ev.percent + '%';
+            setStatus(`${labels.verb}… ${ev.percent.toFixed(1)}%`);
+            jobStats.textContent = ev.seconds !== undefined
+              ? fmtTime(ev.seconds)
+              : [ev.size, ev.speed, ev.eta && 'faltam ' + ev.eta].filter(Boolean).join(' · ');
+          }
         } else if (ev.type === 'log') {
           appendLog(ev.line);
           if (/^\[Merger\]/.test(ev.line)) setStatus('Mesclando vídeo e áudio…');
+          if (/^\[Compat\] Reconvertendo/.test(ev.line)) setStatus('Convertendo para MP4…');
         } else if (ev.type === 'done') {
-          finished = true;
+          finished = success = true;
           bar.style.width = '100%';
           setStatus('Concluído' + (ev.name ? `: ${ev.name}` : ''), 'ok');
           jobStats.textContent = '';
-          urlInput.value = '';
         } else if (ev.type === 'error') {
           finished = true;
           setStatus(ev.message, 'err');
@@ -454,8 +499,43 @@ form.addEventListener('submit', async (e) => {
   } catch (err) {
     setStatus(err.message, 'err');
   } finally {
-    goBtn.disabled = false;
-    loadFiles();
+    await loadFiles();
+    setBusy(false);
+  }
+  return success;
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = urlInput.value.trim();
+  if (!url) return;
+  const ok = await runJob(
+    () => fetch('/api/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, browser: $('browser').value || null }),
+    }),
+    { start: 'Iniciando…', verb: 'Baixando' },
+  );
+  if (ok) urlInput.value = '';
+});
+
+const convertInput = $('convertFile');
+convertInput.addEventListener('change', () => setBusy(busy));
+$('convertGo').addEventListener('click', async () => {
+  const file = convertInput.files[0];
+  if (!file) return;
+  const ok = await runJob(
+    () => fetch(`/api/convert?name=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    }),
+    { start: `Enviando ${file.name}…`, verb: 'Convertendo' },
+  );
+  if (ok) {
+    convertInput.value = '';
+    setBusy(false);
   }
 });
 

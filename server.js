@@ -7,7 +7,11 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { downloadVideo, checkDependencies, cookiesFile, DEFAULT_OUT, IMPORTED_COOKIES } = require('./video-dl');
+const crypto = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
+const {
+  downloadVideo, convertToMp4, checkBinary, checkDependencies, cookiesFile, DEFAULT_OUT, IMPORTED_COOKIES,
+} = require('./video-dl');
 
 const PORT = process.env.PORT !== undefined ? Number(process.env.PORT) : 3000;
 const HOST = process.env.HOST || '127.0.0.1'; // padrão: somente acesso local
@@ -23,6 +27,7 @@ function displayPath(name) {
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const ALLOWED_BROWSERS = new Set(['chrome', 'firefox', 'edge', 'brave', 'opera', 'vivaldi', 'safari']);
 const VIDEO_EXT = new Set(['.mp4', '.mkv', '.webm', '.mov', '.m4a', '.mp3']);
+const CONVERTIBLE_EXT = new Set(['.webm', '.mkv', '.mov', '.mp4', '.m4v']); // aceitos por /api/convert
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -138,6 +143,66 @@ async function handleDownload(req, res) {
   }
 }
 
+// POST /api/convert?name=<arquivo.webm>              corpo = o próprio arquivo (upload do PC)
+// POST /api/convert?name=<arquivo.webm>&library=1    converte um arquivo que já está na lista
+// Responde em NDJSON, como /api/download. O original não é apagado.
+async function handleConvert(req, res, url) {
+  const name = path.basename(String(url.searchParams.get('name') || ''));
+  const fromLibrary = url.searchParams.has('library');
+  const reject = (status, error) => {
+    req.resume(); // descarta o upload que não vamos usar
+    sendJson(res, status, { error });
+  };
+
+  if (!CONVERTIBLE_EXT.has(path.extname(name).toLowerCase())) {
+    return reject(400, 'Formato não suportado: envie um vídeo .mp4, .webm, .mkv, .mov ou .m4v.');
+  }
+  if (!checkBinary('ffmpeg') || !checkBinary('ffprobe')) {
+    return reject(500, 'ffmpeg/ffprobe não encontrados no PATH. Instale com: winget install Gyan.FFmpeg');
+  }
+
+  let input;
+  let upload = null;
+  if (fromLibrary) {
+    input = safeJoin(DEFAULT_OUT, name);
+    if (!input || !fs.existsSync(input)) return reject(404, 'Arquivo não encontrado');
+    req.resume();
+  } else {
+    // ".part" fica fora de VIDEO_EXT, então o upload em andamento não aparece na lista
+    upload = path.join(DEFAULT_OUT, `.upload-${crypto.randomUUID()}.part`);
+    try {
+      await pipeline(req, fs.createWriteStream(upload));
+    } catch {
+      fs.rmSync(upload, { force: true });
+      return; // cliente cancelou o envio
+    }
+    input = upload;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'application/x-ndjson; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    'X-Accel-Buffering': 'no',
+  });
+  let closed = false;
+  res.on('close', () => (closed = true));
+  const send = (obj) => !closed && res.write(JSON.stringify(obj) + '\n');
+
+  try {
+    const r = await convertToMp4(input, {
+      out: DEFAULT_OUT,
+      name,
+      onLog: (line) => send({ type: 'log', line, error: false }),
+      onProgress: ({ percent, seconds }) => send({ type: 'progress', percent, seconds }),
+    });
+    if (r.ok) send({ type: 'done', name: path.basename(r.file) });
+    else send({ type: 'error', message: r.error });
+  } finally {
+    if (upload) fs.rmSync(upload, { force: true });
+    if (!closed) res.end();
+  }
+}
+
 function serveFile(req, res, filePath) {
   let st;
   try {
@@ -177,6 +242,7 @@ function serveFile(req, res, filePath) {
 
 // Resolve um nome de arquivo dentro de `dir`, bloqueando path traversal.
 function safeJoin(dir, name) {
+  dir = path.resolve(dir); // normaliza separadores (ex.: DOWNLOADS_DIR com "/" no Windows)
   const full = path.resolve(dir, name);
   return full.startsWith(dir + path.sep) ? full : null;
 }
@@ -205,6 +271,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/download') {
       return await handleDownload(req, res);
+    }
+    if (req.method === 'POST' && url.pathname === '/api/convert') {
+      return await handleConvert(req, res, url);
     }
     if (req.method === 'DELETE' && url.pathname.startsWith('/api/files/')) {
       const target = safeJoin(DEFAULT_OUT, decodeURIComponent(url.pathname.slice('/api/files/'.length)));
